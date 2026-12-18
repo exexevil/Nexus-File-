@@ -240,3 +240,75 @@ enum class RepeatModeState {
   ONE,
   ALL,
 }
+
+enum class ThumbnailQuality(val label: String, val maxPx: Int) {
+  COMPACT("Compact (160px)", 160),
+  BALANCED("Balanced (320px)", 320),
+  HIGH("High (512px)", 512),
+}
+
+enum class SwipeFileAction(val label: String) {
+  STAR("Star"),
+  SHARE("Share"),
+  RENAME("Rename"),
+  COPY("Copy"),
+  MOVE("Move"),
+  INFO("Info"),
+  TRASH("Trash"),
+  NONE("None"),
+}
+
+enum class FileDoubleTapBehavior(val label: String) {
+  DISABLED("Disabled"),
+  OPEN("Open"),
+  SELECT("Select"),
+  INFO("Info"),
+}
+
+enum class SwipeSensitivity(val label: String, val triggerRatio: Float) {
+  LOW("Low", 1.35f),
+  BALANCED("Balanced", 1.0f),
+  HIGH("High", 0.72f),
+}
+
+enum class NavigationStyle(val label: String) {
+  BOTTOM_BAR("Bottom Bar"),
+  NAV_RAIL("Navigation Rail"),
+  DRAWER_ONLY("Drawer Focused"),
+}
+
+enum class NavigationLabelMode(val label: String) {
+  ALWAYS("Always"),
+  SELECTED_ONLY("Selected only"),
+  HIDDEN("Hidden"),
+}
+
+enum class NavDestinationId(val label: String) {
+  CLEAN("Clean"),
+  BROWSE("Browse"),
+  SAFE_FOLDER("Safe"),
+  COLLECTIONS("Collections"),
+  STARRED("Starred"),
+  TRASH("Trash"),
+  SETTINGS("Settings");
+
+  companion object {
+    val DEFAULT_ORDER: List<NavDestinationId> = listOf(
+      CLEAN,
+      BROWSE,
+      SAFE_FOLDER,
+      COLLECTIONS,
+      STARRED,
+      TRASH,
+      SETTINGS,
+    )
+
+    val DEFAULT_VISIBLE: Set<NavDestinationId> = setOf(
+      CLEAN,
+      BROWSE,
+      SAFE_FOLDER,
+      SETTINGS,
+    )
+  }
+}
+

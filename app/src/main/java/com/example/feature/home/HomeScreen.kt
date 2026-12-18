@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.LocalAetherTokens
-import com.example.core.permissions.StorageAccessLevel
 import com.example.core.ui.AetherGlassCard
 import com.example.core.ui.AetherSearchBar
 import com.example.core.ui.CategoryCard
@@ -59,10 +58,11 @@ import com.example.core.ui.FileThumbnail
 import com.example.core.ui.PermissionExplanationCard
 import com.example.core.ui.StorageOverviewCard
 import com.example.database.RecentFileEntity
+import com.example.domain.FileCategorizer
 import com.example.domain.FileCategory
 import com.example.domain.FileItem
-import com.example.domain.FormatUtils
 import com.example.domain.StorageVolumeInfo
+import com.example.domain.ThumbnailQuality
 
 @Composable
 fun HomeScreen(
@@ -94,6 +94,7 @@ fun HomeScreen(
   onShowFileInfo: (FileItem) -> Unit,
   onRemoveRecent: (String) -> Unit,
   modifier: Modifier = Modifier,
+  onRequestAllFilesAccess: () -> Unit = onRequestPermissions,
 ) {
   val tokens = LocalAetherTokens.current
 
@@ -156,11 +157,14 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
       ) {
-        if (state.permissionState.accessLevel != StorageAccessLevel.FULL_MEDIA) {
+        if (!state.permissionState.hasFullFileManagementAccess) {
           item(key = "permission_card") {
             PermissionExplanationCard(
-              isPartial = state.permissionState.accessLevel == StorageAccessLevel.PARTIAL_MEDIA,
+              isPartial = state.permissionState.accessLevel == com.example.core.permissions.StorageAccessLevel.PARTIAL_MEDIA,
+              hasAllFilesAccess = state.permissionState.allFilesAccessGranted,
+              isAllFilesAccessSupported = state.permissionState.isAllFilesAccessSupported,
               onGrantClick = onRequestPermissions,
+              onGrantAllFilesClick = onRequestAllFilesAccess,
               onOpenSettingsClick = onOpenSystemSettings,
               onAuthorizeSafClick = onAuthorizeSafFolder,
             )
@@ -186,7 +190,7 @@ fun HomeScreen(
                   ?: FileItem(
                     uriString = recent.uriString,
                     name = recent.name,
-                    extension = FormatUtils.let { recent.name.substringAfterLast('.', "") },
+                    extension = FileCategorizer.extractExtension(recent.name),
                     mimeType = recent.mimeType,
                     category = runCatching { FileCategory.valueOf(recent.category) }.getOrDefault(FileCategory.OTHER),
                     sizeBytes = recent.sizeBytes,
@@ -197,6 +201,9 @@ fun HomeScreen(
                   recent = recent,
                   fileItem = matchingItem,
                   thumbnailsEnabled = state.settings.thumbnailsEnabled,
+                  imageThumbnailsEnabled = state.settings.imageThumbnailsEnabled,
+                  videoThumbnailsEnabled = state.settings.videoThumbnailsEnabled,
+                  thumbnailQuality = state.settings.thumbnailQuality,
                   isStarred = recent.uriString in state.starredUris,
                   onOpen = { onOpenFile(matchingItem) },
                   onShare = { onShareFile(matchingItem) },
@@ -354,6 +361,9 @@ private fun RecentCardItem(
   recent: RecentFileEntity,
   fileItem: FileItem,
   thumbnailsEnabled: Boolean,
+  imageThumbnailsEnabled: Boolean,
+  videoThumbnailsEnabled: Boolean,
+  thumbnailQuality: ThumbnailQuality,
   isStarred: Boolean,
   onOpen: () -> Unit,
   onShare: () -> Unit,
@@ -377,6 +387,9 @@ private fun RecentCardItem(
           thumbnailsEnabled = thumbnailsEnabled,
           size = 86.dp,
           cornerRadius = 14.dp,
+          imageThumbnailsEnabled = imageThumbnailsEnabled,
+          videoThumbnailsEnabled = videoThumbnailsEnabled,
+          thumbnailQuality = thumbnailQuality,
         )
         Box(modifier = Modifier.align(Alignment.TopEnd)) {
           IconButton(onClick = { menuOpen = true }) {
@@ -515,6 +528,9 @@ private fun SearchOverlayContent(
           FileListRow(
             item = item,
             thumbnailsEnabled = state.settings.thumbnailsEnabled,
+            imageThumbnailsEnabled = state.settings.imageThumbnailsEnabled,
+            videoThumbnailsEnabled = state.settings.videoThumbnailsEnabled,
+            thumbnailQuality = state.settings.thumbnailQuality,
             isSelected = false,
             selectionMode = false,
             isStarred = item.uriString in state.starredUris,

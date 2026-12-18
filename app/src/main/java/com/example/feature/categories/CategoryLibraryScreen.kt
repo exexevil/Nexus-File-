@@ -58,6 +58,7 @@ import com.example.core.ui.FileListRow
 import com.example.core.ui.SelectionTopBar
 import com.example.core.ui.SortMenuSheet
 import com.example.core.ui.TextInputDialog
+import com.example.data.preferences.AppSettings
 import com.example.database.AudioFavoriteEntity
 import com.example.database.AudioPlaylistEntity
 import com.example.database.AudioRecentEntity
@@ -66,12 +67,14 @@ import com.example.database.VideoPlaylistEntity
 import com.example.domain.AudioTrack
 import com.example.domain.FileCategorizer
 import com.example.domain.FileCategory
+import com.example.domain.FileDoubleTapBehavior
 import com.example.domain.FileItem
 import com.example.domain.FileSorter
 import com.example.domain.FormatUtils
 import com.example.domain.LayoutMode
 import com.example.domain.SearchFilterEngine
 import com.example.domain.SortSpec
+import com.example.domain.SwipeFileAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +106,7 @@ fun CategoryLibraryScreen(
   onCreateVideoPlaylist: (String) -> Unit,
   onCreateAudioPlaylist: (String) -> Unit,
   onClearVideoHistory: () -> Unit,
+  settings: AppSettings = AppSettings(),
 ) {
   val tokens = LocalAetherTokens.current
   var layoutMode by remember(category, defaultLayoutMode) {
@@ -114,6 +118,7 @@ fun CategoryLibraryScreen(
   var showSortSheet by remember { mutableStateOf(false) }
   var activeSubTab by remember(category) { mutableIntStateOf(0) }
   var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+  var activeSwipedUri by remember(category, activeSubTab) { mutableStateOf<String?>(null) }
 
   val baseItems = remember(category, allFiles) {
     when (category) {
@@ -140,7 +145,13 @@ fun CategoryLibraryScreen(
         SelectionTopBar(
           selectedCount = selectedUris.size,
           onClearSelection = { selectedUris = emptySet() },
-          onSelectAll = { selectedUris = filteredAndSorted.map { it.uriString }.toSet() },
+          onSelectAll = {
+            selectedUris = if (selectedUris.size == filteredAndSorted.size && filteredAndSorted.isNotEmpty()) {
+              emptySet()
+            } else {
+              filteredAndSorted.map { it.uriString }.toSet()
+            }
+          },
           onShare = { onShareFiles(selectedItems) },
           onDelete = { onDeleteFiles(selectedItems) },
           onCopyOrMove = { onMoveOrCopyFiles(selectedItems) },
@@ -376,6 +387,9 @@ fun CategoryLibraryScreen(
                     FileGridCard(
                       item = item,
                       thumbnailsEnabled = thumbnailsEnabled,
+                      imageThumbnailsEnabled = settings.imageThumbnailsEnabled,
+                      videoThumbnailsEnabled = settings.videoThumbnailsEnabled,
+                      thumbnailQuality = settings.thumbnailQuality,
                       isSelected = item.uriString in selectedUris,
                       onClick = {
                         if (selectedUris.isNotEmpty()) {
@@ -384,6 +398,8 @@ fun CategoryLibraryScreen(
                           onOpenFile(item, filteredAndSorted)
                         }
                       },
+                      onLongClick = { selectedUris = toggleUri(selectedUris, item.uriString) },
+                      longPressSelectionEnabled = settings.longPressSelectionEnabled,
                       onMoreClick = { selectedUris = toggleUri(selectedUris, item.uriString) },
                       modifier = Modifier.weight(1f),
                     )
@@ -407,11 +423,16 @@ fun CategoryLibraryScreen(
               FileGridCard(
                 item = item,
                 thumbnailsEnabled = thumbnailsEnabled,
+                imageThumbnailsEnabled = settings.imageThumbnailsEnabled,
+                videoThumbnailsEnabled = settings.videoThumbnailsEnabled,
+                thumbnailQuality = settings.thumbnailQuality,
                 isSelected = item.uriString in selectedUris,
                 onClick = {
                   if (selectedUris.isNotEmpty()) selectedUris = toggleUri(selectedUris, item.uriString)
                   else onOpenFile(item, filteredAndSorted)
                 },
+                onLongClick = { selectedUris = toggleUri(selectedUris, item.uriString) },
+                longPressSelectionEnabled = settings.longPressSelectionEnabled,
                 onMoreClick = { selectedUris = toggleUri(selectedUris, item.uriString) },
               )
             }
@@ -426,6 +447,9 @@ fun CategoryLibraryScreen(
               FileListRow(
                 item = item,
                 thumbnailsEnabled = thumbnailsEnabled,
+                imageThumbnailsEnabled = settings.imageThumbnailsEnabled,
+                videoThumbnailsEnabled = settings.videoThumbnailsEnabled,
+                thumbnailQuality = settings.thumbnailQuality,
                 isSelected = item.uriString in selectedUris,
                 selectionMode = selectedUris.isNotEmpty(),
                 isStarred = item.uriString in starredUris,
@@ -442,6 +466,35 @@ fun CategoryLibraryScreen(
                 onMoveToSafeFolder = { onMoveToSafeFolder(item) },
                 onTrashOrDelete = { onDeleteFiles(listOf(item)) },
                 onInfo = { onShowInfo(item) },
+                longPressSelectionEnabled = settings.longPressSelectionEnabled,
+                doubleTapBehavior = settings.fileDoubleTapBehavior,
+                onDoubleTap = {
+                  when (settings.fileDoubleTapBehavior) {
+                    FileDoubleTapBehavior.OPEN -> onOpenFile(item, filteredAndSorted)
+                    FileDoubleTapBehavior.SELECT -> selectedUris = toggleUri(selectedUris, item.uriString)
+                    FileDoubleTapBehavior.INFO -> onShowInfo(item)
+                    FileDoubleTapBehavior.DISABLED -> Unit
+                  }
+                },
+                swipeGesturesEnabled = settings.fileSwipeGesturesEnabled,
+                leftSwipeAction = settings.leftSwipeAction,
+                rightSwipeAction = settings.rightSwipeAction,
+                swipeSensitivity = settings.swipeSensitivity,
+                swipeActivationDistanceDp = settings.swipeActivationDistanceDp,
+                gestureHapticFeedbackEnabled = settings.gestureHapticFeedbackEnabled,
+                activeSwipedUri = activeSwipedUri,
+                onSwipeRevealChanged = { activeSwipedUri = it },
+                onSwipeAction = { action ->
+                  when (action) {
+                    SwipeFileAction.STAR -> onToggleStarFile(item)
+                    SwipeFileAction.SHARE -> onShareFiles(listOf(item))
+                    SwipeFileAction.RENAME -> onRenameFile(item)
+                    SwipeFileAction.COPY, SwipeFileAction.MOVE -> onMoveOrCopyFiles(listOf(item))
+                    SwipeFileAction.INFO -> onShowInfo(item)
+                    SwipeFileAction.TRASH -> onDeleteFiles(listOf(item))
+                    SwipeFileAction.NONE -> Unit
+                  }
+                },
               )
             }
           }

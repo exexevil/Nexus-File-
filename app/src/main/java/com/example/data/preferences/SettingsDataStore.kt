@@ -15,12 +15,19 @@ import com.example.domain.AudioPlayerTheme
 import com.example.domain.AudioVisualizerStyle
 import com.example.domain.CardAppearance
 import com.example.domain.DoubleTapAction
+import com.example.domain.FileDoubleTapBehavior
 import com.example.domain.GlobalThemeStyle
 import com.example.domain.LayoutMode
+import com.example.domain.NavDestinationId
+import com.example.domain.NavigationLabelMode
+import com.example.domain.NavigationStyle
 import com.example.domain.SearchScope
 import com.example.domain.SortDirection
 import com.example.domain.SortField
 import com.example.domain.StartupDestination
+import com.example.domain.SwipeFileAction
+import com.example.domain.SwipeSensitivity
+import com.example.domain.ThumbnailQuality
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -93,6 +100,29 @@ class SettingsDataStore(private val context: Context) {
     val SAFE_PIN_HASH = stringPreferencesKey("safe_pin_hash")
     val SAFE_PIN_SALT = stringPreferencesKey("safe_pin_salt")
     val SAFE_BIOMETRIC = booleanPreferencesKey("safe_biometric")
+
+    val IMAGE_THUMBNAILS_ENABLED = booleanPreferencesKey("image_thumbnails_enabled")
+    val VIDEO_THUMBNAILS_ENABLED = booleanPreferencesKey("video_thumbnails_enabled")
+    val THUMBNAIL_QUALITY = stringPreferencesKey("thumbnail_quality")
+
+    val FILE_SWIPE_ENABLED = booleanPreferencesKey("file_swipe_enabled")
+    val LEFT_SWIPE_ACTION = stringPreferencesKey("left_swipe_action")
+    val RIGHT_SWIPE_ACTION = stringPreferencesKey("right_swipe_action")
+    val FILE_DOUBLE_TAP = stringPreferencesKey("file_double_tap")
+    val LONG_PRESS_SELECT = booleanPreferencesKey("long_press_select")
+    val PULL_TO_REFRESH = booleanPreferencesKey("pull_to_refresh")
+    val GESTURE_HAPTICS = booleanPreferencesKey("gesture_haptics")
+    val SWIPE_SENSITIVITY = stringPreferencesKey("swipe_sensitivity")
+    val SWIPE_ACTIVATION_DP = intPreferencesKey("swipe_activation_dp")
+
+    val NAV_STYLE = stringPreferencesKey("nav_style")
+    val NAV_ORDER = stringPreferencesKey("nav_order")
+    val NAV_VISIBLE = stringPreferencesKey("nav_visible")
+    val NAV_LABEL_MODE = stringPreferencesKey("nav_label_mode")
+    val NAV_COMPACT = booleanPreferencesKey("nav_compact")
+    val NAV_SHOW_BOTTOM = booleanPreferencesKey("nav_show_bottom")
+    val NAV_EDGE_DRAWER = booleanPreferencesKey("nav_edge_drawer")
+    val NAV_HORIZONTAL_SWIPE = booleanPreferencesKey("nav_horizontal_swipe")
   }
 
   val settingsFlow: Flow<AppSettings> = context.aetherDataStore.data
@@ -162,6 +192,29 @@ class SettingsDataStore(private val context: Context) {
         safeFolderPinHash = prefs[Keys.SAFE_PIN_HASH],
         safeFolderPinSalt = prefs[Keys.SAFE_PIN_SALT],
         safeFolderBiometricEnabled = prefs[Keys.SAFE_BIOMETRIC] ?: false,
+
+        imageThumbnailsEnabled = prefs[Keys.IMAGE_THUMBNAILS_ENABLED] ?: true,
+        videoThumbnailsEnabled = prefs[Keys.VIDEO_THUMBNAILS_ENABLED] ?: true,
+        thumbnailQuality = enumOrDefault(prefs[Keys.THUMBNAIL_QUALITY], ThumbnailQuality.BALANCED),
+
+        fileSwipeGesturesEnabled = prefs[Keys.FILE_SWIPE_ENABLED] ?: true,
+        leftSwipeAction = enumOrDefault(prefs[Keys.LEFT_SWIPE_ACTION], SwipeFileAction.INFO),
+        rightSwipeAction = enumOrDefault(prefs[Keys.RIGHT_SWIPE_ACTION], SwipeFileAction.STAR),
+        fileDoubleTapBehavior = enumOrDefault(prefs[Keys.FILE_DOUBLE_TAP], FileDoubleTapBehavior.DISABLED),
+        longPressSelectionEnabled = prefs[Keys.LONG_PRESS_SELECT] ?: true,
+        pullToRefreshEnabled = prefs[Keys.PULL_TO_REFRESH] ?: true,
+        gestureHapticFeedbackEnabled = prefs[Keys.GESTURE_HAPTICS] ?: true,
+        swipeSensitivity = enumOrDefault(prefs[Keys.SWIPE_SENSITIVITY], SwipeSensitivity.BALANCED),
+        swipeActivationDistanceDp = (prefs[Keys.SWIPE_ACTIVATION_DP] ?: 56).coerceIn(32, 110),
+
+        navigationStyle = enumOrDefault(prefs[Keys.NAV_STYLE], NavigationStyle.BOTTOM_BAR),
+        navigationOrder = parseNavOrder(prefs[Keys.NAV_ORDER]),
+        visibleNavDestinations = parseVisibleNavs(prefs[Keys.NAV_VISIBLE]),
+        navigationLabelMode = enumOrDefault(prefs[Keys.NAV_LABEL_MODE], NavigationLabelMode.ALWAYS),
+        compactNavigationBar = prefs[Keys.NAV_COMPACT] ?: false,
+        showBottomNavigation = prefs[Keys.NAV_SHOW_BOTTOM] ?: true,
+        edgeSwipeDrawerEnabled = prefs[Keys.NAV_EDGE_DRAWER] ?: true,
+        horizontalTabSwipeEnabled = prefs[Keys.NAV_HORIZONTAL_SWIPE] ?: false,
       )
     }
 
@@ -221,6 +274,26 @@ class SettingsDataStore(private val context: Context) {
         safeFolderPinHash = prefs[Keys.SAFE_PIN_HASH],
         safeFolderPinSalt = prefs[Keys.SAFE_PIN_SALT],
         safeFolderBiometricEnabled = prefs[Keys.SAFE_BIOMETRIC] ?: false,
+        imageThumbnailsEnabled = prefs[Keys.IMAGE_THUMBNAILS_ENABLED] ?: true,
+        videoThumbnailsEnabled = prefs[Keys.VIDEO_THUMBNAILS_ENABLED] ?: true,
+        thumbnailQuality = enumOrDefault(prefs[Keys.THUMBNAIL_QUALITY], ThumbnailQuality.BALANCED),
+        fileSwipeGesturesEnabled = prefs[Keys.FILE_SWIPE_ENABLED] ?: true,
+        leftSwipeAction = enumOrDefault(prefs[Keys.LEFT_SWIPE_ACTION], SwipeFileAction.INFO),
+        rightSwipeAction = enumOrDefault(prefs[Keys.RIGHT_SWIPE_ACTION], SwipeFileAction.STAR),
+        fileDoubleTapBehavior = enumOrDefault(prefs[Keys.FILE_DOUBLE_TAP], FileDoubleTapBehavior.DISABLED),
+        longPressSelectionEnabled = prefs[Keys.LONG_PRESS_SELECT] ?: true,
+        pullToRefreshEnabled = prefs[Keys.PULL_TO_REFRESH] ?: true,
+        gestureHapticFeedbackEnabled = prefs[Keys.GESTURE_HAPTICS] ?: true,
+        swipeSensitivity = enumOrDefault(prefs[Keys.SWIPE_SENSITIVITY], SwipeSensitivity.BALANCED),
+        swipeActivationDistanceDp = (prefs[Keys.SWIPE_ACTIVATION_DP] ?: 56).coerceIn(32, 110),
+        navigationStyle = enumOrDefault(prefs[Keys.NAV_STYLE], NavigationStyle.BOTTOM_BAR),
+        navigationOrder = parseNavOrder(prefs[Keys.NAV_ORDER]),
+        visibleNavDestinations = parseVisibleNavs(prefs[Keys.NAV_VISIBLE]),
+        navigationLabelMode = enumOrDefault(prefs[Keys.NAV_LABEL_MODE], NavigationLabelMode.ALWAYS),
+        compactNavigationBar = prefs[Keys.NAV_COMPACT] ?: false,
+        showBottomNavigation = prefs[Keys.NAV_SHOW_BOTTOM] ?: true,
+        edgeSwipeDrawerEnabled = prefs[Keys.NAV_EDGE_DRAWER] ?: true,
+        horizontalTabSwipeEnabled = prefs[Keys.NAV_HORIZONTAL_SWIPE] ?: false,
       )
       val next = block(current)
       prefs[Keys.LANGUAGE_TAG] = next.languageTag
@@ -276,7 +349,50 @@ class SettingsDataStore(private val context: Context) {
       if (next.safeFolderPinHash != null) prefs[Keys.SAFE_PIN_HASH] = next.safeFolderPinHash else prefs.remove(Keys.SAFE_PIN_HASH)
       if (next.safeFolderPinSalt != null) prefs[Keys.SAFE_PIN_SALT] = next.safeFolderPinSalt else prefs.remove(Keys.SAFE_PIN_SALT)
       prefs[Keys.SAFE_BIOMETRIC] = next.safeFolderBiometricEnabled
+
+      prefs[Keys.IMAGE_THUMBNAILS_ENABLED] = next.imageThumbnailsEnabled
+      prefs[Keys.VIDEO_THUMBNAILS_ENABLED] = next.videoThumbnailsEnabled
+      prefs[Keys.THUMBNAIL_QUALITY] = next.thumbnailQuality.name
+      prefs[Keys.FILE_SWIPE_ENABLED] = next.fileSwipeGesturesEnabled
+      prefs[Keys.LEFT_SWIPE_ACTION] = next.leftSwipeAction.name
+      prefs[Keys.RIGHT_SWIPE_ACTION] = next.rightSwipeAction.name
+      prefs[Keys.FILE_DOUBLE_TAP] = next.fileDoubleTapBehavior.name
+      prefs[Keys.LONG_PRESS_SELECT] = next.longPressSelectionEnabled
+      prefs[Keys.PULL_TO_REFRESH] = next.pullToRefreshEnabled
+      prefs[Keys.GESTURE_HAPTICS] = next.gestureHapticFeedbackEnabled
+      prefs[Keys.SWIPE_SENSITIVITY] = next.swipeSensitivity.name
+      prefs[Keys.SWIPE_ACTIVATION_DP] = next.swipeActivationDistanceDp.coerceIn(32, 110)
+      prefs[Keys.NAV_STYLE] = next.navigationStyle.name
+      prefs[Keys.NAV_ORDER] = normalizeNavOrder(next.navigationOrder).joinToString(",") { it.name }
+      prefs[Keys.NAV_VISIBLE] = next.visibleNavDestinations.joinToString(",") { it.name }
+      prefs[Keys.NAV_LABEL_MODE] = next.navigationLabelMode.name
+      prefs[Keys.NAV_COMPACT] = next.compactNavigationBar
+      prefs[Keys.NAV_SHOW_BOTTOM] = next.showBottomNavigation
+      prefs[Keys.NAV_EDGE_DRAWER] = next.edgeSwipeDrawerEnabled
+      prefs[Keys.NAV_HORIZONTAL_SWIPE] = next.horizontalTabSwipeEnabled
     }
+  }
+
+  private fun parseNavOrder(raw: String?): List<NavDestinationId> {
+    if (raw.isNullOrBlank()) return NavDestinationId.DEFAULT_ORDER
+    val parsed = raw.split(",")
+      .mapNotNull { token -> runCatching { enumValueOf<NavDestinationId>(token.trim()) }.getOrNull() }
+    return normalizeNavOrder(parsed)
+  }
+
+  private fun normalizeNavOrder(input: List<NavDestinationId>): List<NavDestinationId> {
+    val distinct = input.distinct()
+    val missing = NavDestinationId.DEFAULT_ORDER.filter { it !in distinct }
+    return distinct + missing
+  }
+
+  private fun parseVisibleNavs(raw: String?): Set<NavDestinationId> {
+    if (raw == null) return NavDestinationId.DEFAULT_VISIBLE
+    if (raw.isBlank()) return emptySet()
+    val parsed = raw.split(",")
+      .mapNotNull { token -> runCatching { enumValueOf<NavDestinationId>(token.trim()) }.getOrNull() }
+      .toSet()
+    return parsed
   }
 
   private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {

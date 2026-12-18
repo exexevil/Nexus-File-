@@ -293,6 +293,12 @@ class HomeViewModel(
     statusMessageFlow.value = "Folder access authorized"
   }
 
+  fun revokeSafFolder(uriString: String) {
+    container.permissionManager.revokeSafFolder(uriString)
+    refreshPermissionsAndStorage()
+    statusMessageFlow.value = "Folder permission removed"
+  }
+
   fun buildShareIntent(items: List<FileItem>): Intent? {
     if (items.isEmpty()) return null
     val uris = ArrayList(items.mapNotNull { resolveShareableUri(it.uriString) })

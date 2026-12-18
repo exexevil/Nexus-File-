@@ -52,7 +52,98 @@ class MediaStoreScanner(
       collected.putIfAbsent(item.uriString, item)
     }
 
+    // When All Files Access is granted, also index shared-storage non-MediaStore files
+    // (e.g. APKs, archives, custom folders) while skipping OS-restricted /Android/data & /Android/obb.
+    if (state.allFilesAccessGranted) {
+      val root = Environment.getExternalStorageDirectory()
+      scanSharedStorageFallback(root, includeHidden, collected)
+    }
+
     collected.values.toList()
+  }
+
+  private fun scanSharedStorageFallback(
+    root: File,
+    includeHidden: Boolean,
+    collected: LinkedHashMap<String, FileItem>,
+    maxEntries: Int = 1200,
+  ) {
+    if (!root.exists() || !root.isDirectory || !root.canRead()) return
+    val existingNamesAndSizes = collected.values
+      .mapTo(HashSet()) { "${it.name}|${it.sizeBytes}" }
+    val queue = ArrayDeque<Pair<File, Int>>()
+    queue.add(root to 0)
+    var added = 0
+    val rootPath = root.absolutePath.trimEnd('/')
+
+    while (queue.isNotEmpty() && added < maxEntries) {
+      val (dir, depth) = queue.removeFirst()
+      val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+      for (child in children) {
+        val name = child.name
+        val hidden = name.startsWith(".")
+        if (!includeHidden && hidden) continue
+        val path = child.absolutePath
+        if (isOsRestrictedAndroidPath(path, rootPath)) continue
+        if (child.isDirectory) {
+          if (depth < 3) queue.add(child to depth + 1)
+          continue
+        }
+        val size = child.length().coerceAtLeast(0L)
+        if ("$name|$size" in existingNamesAndSizes) continue
+        val uriString = Uri.fromFile(child).toString()
+        if (collected.containsKey(uriString)) continue
+        val relPath = path.removePrefix(rootPath).trimStart('/')
+        val parentRel = relPath.substringBeforeLast('/', "")
+        val ext = FileCategorizer.extractExtension(name)
+        val mime = guessMime(ext)
+        val cat = FileCategorizer.categorize(name = name, mimeType = mime, relativePath = parentRel, isDirectory = false)
+        collected[uriString] = FileItem(
+          uriString = uriString,
+          name = name,
+          extension = ext,
+          mimeType = mime,
+          category = if (FileCategorizer.isDownloadPath(parentRel) && cat == FileCategory.OTHER) FileCategory.DOWNLOADS else cat,
+          sizeBytes = size,
+          dateModifiedMillis = child.lastModified(),
+          relativePath = parentRel,
+          bucketName = dir.name,
+          isHidden = hidden,
+          isMediaStoreItem = false,
+        )
+        added++
+        if (added >= maxEntries) break
+      }
+    }
+  }
+
+  private fun isOsRestrictedAndroidPath(path: String, rootPath: String): Boolean {
+    val rel = path.removePrefix(rootPath).trimStart('/').lowercase()
+    return rel == "android/data" || rel.startsWith("android/data/") ||
+      rel == "android/obb" || rel.startsWith("android/obb/")
+  }
+
+  private fun guessMime(ext: String): String = when (ext.lowercase()) {
+    "jpg", "jpeg" -> "image/jpeg"
+    "png" -> "image/png"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "bmp" -> "image/bmp"
+    "heic", "heif" -> "image/heic"
+    "mp4", "m4v" -> "video/mp4"
+    "mkv" -> "video/x-matroska"
+    "webm" -> "video/webm"
+    "mov" -> "video/quicktime"
+    "avi" -> "video/x-msvideo"
+    "mp3" -> "audio/mpeg"
+    "flac" -> "audio/flac"
+    "wav" -> "audio/wav"
+    "m4a" -> "audio/mp4"
+    "pdf" -> "application/pdf"
+    "txt", "log", "md", "csv", "json", "xml" -> "text/plain"
+    "zip" -> "application/zip"
+    "apk" -> "application/vnd.android.package-archive"
+    else -> "application/octet-stream"
   }
 
   private fun queryImages(resolver: ContentResolver, includeHidden: Boolean): List<FileItem> {
@@ -434,6 +525,7 @@ class MediaStoreScanner(
     )
 
     // Removable / SD / USB volumes reported by StorageManager
+    val allFiles = permissionManager.hasAllFilesAccess()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
       val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
       sm?.storageVolumes?.forEach { vol ->
@@ -446,19 +538,24 @@ class MediaStoreScanner(
           val matchingTree = persistedTrees.firstOrNull { perm ->
             vol.uuid != null && perm.uri.toString().contains(vol.uuid!!)
           }
+          val fileUriIfAllFiles = if (allFiles && dir != null && dir.canRead()) {
+            Uri.fromFile(dir).toString()
+          } else null
+          val resolvedRoot = matchingTree?.uri?.toString() ?: fileUriIfAllFiles ?: ""
+          val needsSaf = resolvedRoot.isBlank()
           val label = vol.getDescription(context) ?: "External Volume"
           result.add(
             StorageVolumeInfo(
               id = "vol_${volUuid ?: UUID.randomUUID()}",
               label = label,
-              rootUriString = matchingTree?.uri?.toString() ?: "",
+              rootUriString = resolvedRoot,
               totalBytes = total,
               freeBytes = free,
               usedBytes = (total - free).coerceAtLeast(0L),
               isRemovable = vol.isRemovable,
               isUsb = label.contains("USB", ignoreCase = true),
-              requiresSafAuthorization = matchingTree == null,
-              hasPersistedPermission = matchingTree != null,
+              requiresSafAuthorization = needsSaf,
+              hasPersistedPermission = !needsSaf,
             ),
           )
         }

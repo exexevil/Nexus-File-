@@ -4,12 +4,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.designsystem.AetherFilesTheme
@@ -27,6 +31,7 @@ import com.example.feature.settings.AppearanceScreen
 import com.example.feature.settings.SettingsScreen
 import com.example.security.PinHasher
 import com.example.security.SafeFolderCryptoManager
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -225,5 +230,187 @@ class AetherUiRobolectricTest {
     composeRule.onNodeWithText("Incorrect PIN.").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("safe_folder_lock_screen").assertIsDisplayed()
     db.close()
+  }
+
+  @Test
+  fun unifiedThumbnail_rendersListAndGridAndRespectsDisabledSetting() {
+    val imageItem = com.example.domain.FileItem(
+      uriString = "content://media/external/images/media/42",
+      name = "sunset.webp",
+      extension = "webp",
+      mimeType = "image/webp",
+      category = FileCategory.IMAGES,
+      sizeBytes = 2048L,
+      dateModifiedMillis = 1_700_000_000_000L,
+      relativePath = "Pictures",
+    )
+    val videoItem = com.example.domain.FileItem(
+      uriString = "file:///storage/emulated/0/Movies/sample.mkv",
+      name = "sample.mkv",
+      extension = "mkv",
+      mimeType = "video/x-matroska",
+      category = FileCategory.VIDEOS,
+      sizeBytes = 8192L,
+      dateModifiedMillis = 1_700_000_000_000L,
+      relativePath = "Movies",
+    )
+
+    var thumbsEnabled by mutableStateOf(true)
+
+    composeRule.setContent {
+      AetherFilesTheme {
+        androidx.compose.foundation.layout.Column {
+          com.example.core.ui.FileListRow(
+            item = imageItem,
+            thumbnailsEnabled = thumbsEnabled,
+            isSelected = false,
+            selectionMode = false,
+            isStarred = false,
+            onClick = {},
+            onLongClick = {},
+            onOpen = {},
+            onShare = {},
+            onRename = {},
+            onMoveOrCopy = {},
+            onStarToggle = {},
+            onMoveToSafeFolder = {},
+            onTrashOrDelete = {},
+            onInfo = {},
+          )
+          com.example.core.ui.FileGridCard(
+            item = videoItem,
+            thumbnailsEnabled = thumbsEnabled,
+            isSelected = false,
+            onClick = {},
+            onMoreClick = {},
+          )
+        }
+      }
+    }
+
+    composeRule.onNodeWithTag("file_thumbnail_sunset.webp", useUnmergedTree = true).assertIsDisplayed()
+    composeRule.onNodeWithTag("file_thumbnail_sample.mkv", useUnmergedTree = true).assertIsDisplayed()
+
+    thumbsEnabled = false
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("file_thumbnail_fallback_sunset.webp", useUnmergedTree = true).assertIsDisplayed()
+    composeRule.onNodeWithTag("file_thumbnail_fallback_sample.mkv", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun navigationCustomizationScreen_reordersTogglesAndRestoresDefaults() {
+    var settings by mutableStateOf(AppSettings())
+
+    composeRule.setContent {
+      AetherFilesTheme {
+        com.example.feature.settings.NavigationCustomizationScreen(
+          settings = settings,
+          onBack = {},
+          onUpdateSettings = { block -> settings = block(settings) },
+        )
+      }
+    }
+
+    composeRule.onNodeWithTag("navigation_customization_screen").assertIsDisplayed()
+    composeRule.onNodeWithTag("nav_style_nav_rail").performClick()
+    composeRule.waitForIdle()
+    assertEquals(com.example.domain.NavigationStyle.NAV_RAIL, settings.navigationStyle)
+
+    composeRule.onNodeWithTag("navigation_customization_screen")
+      .performScrollToNode(hasTestTag("nav_toggle_collections"))
+    composeRule.onNodeWithTag("nav_toggle_collections").performClick()
+    composeRule.waitForIdle()
+    assertTrue(com.example.domain.NavDestinationId.COLLECTIONS in settings.visibleNavDestinations)
+
+    composeRule.onNodeWithTag("navigation_customization_screen")
+      .performScrollToNode(hasTestTag("restore_default_navigation_button"))
+    composeRule.onNodeWithTag("restore_default_navigation_button").performClick()
+    composeRule.waitForIdle()
+    assertEquals(com.example.domain.NavigationStyle.BOTTOM_BAR, settings.navigationStyle)
+    assertEquals(com.example.domain.NavDestinationId.DEFAULT_VISIBLE, settings.visibleNavDestinations)
+  }
+
+  @Test
+  fun settingsDataStore_persistsThumbnailsGesturesAndNavigationSettings() = kotlinx.coroutines.test.runTest {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val store = com.example.data.preferences.SettingsDataStore(context)
+
+    store.update {
+      it.copy(
+        imageThumbnailsEnabled = false,
+        videoThumbnailsEnabled = true,
+        thumbnailQuality = com.example.domain.ThumbnailQuality.HIGH,
+        leftSwipeAction = com.example.domain.SwipeFileAction.SHARE,
+        rightSwipeAction = com.example.domain.SwipeFileAction.RENAME,
+        fileDoubleTapBehavior = com.example.domain.FileDoubleTapBehavior.INFO,
+        swipeActivationDistanceDp = 72,
+        navigationStyle = com.example.domain.NavigationStyle.DRAWER_ONLY,
+        navigationLabelMode = com.example.domain.NavigationLabelMode.SELECTED_ONLY,
+        horizontalTabSwipeEnabled = true,
+      )
+    }
+
+    val loaded = store.settingsFlow.first()
+    assertEquals(false, loaded.imageThumbnailsEnabled)
+    assertEquals(true, loaded.videoThumbnailsEnabled)
+    assertEquals(com.example.domain.ThumbnailQuality.HIGH, loaded.thumbnailQuality)
+    assertEquals(com.example.domain.SwipeFileAction.SHARE, loaded.leftSwipeAction)
+    assertEquals(com.example.domain.SwipeFileAction.RENAME, loaded.rightSwipeAction)
+    assertEquals(com.example.domain.FileDoubleTapBehavior.INFO, loaded.fileDoubleTapBehavior)
+    assertEquals(72, loaded.swipeActivationDistanceDp)
+    assertEquals(com.example.domain.NavigationStyle.DRAWER_ONLY, loaded.navigationStyle)
+    assertEquals(com.example.domain.NavigationLabelMode.SELECTED_ONLY, loaded.navigationLabelMode)
+    assertTrue(loaded.horizontalTabSwipeEnabled)
+  }
+
+  @Test
+  fun fileListRow_swipeRevealsActionWithoutAutoTriggering() {
+    val docItem = com.example.domain.FileItem(
+      uriString = "file:///storage/emulated/0/Documents/notes.txt",
+      name = "notes.txt",
+      extension = "txt",
+      mimeType = "text/plain",
+      category = FileCategory.DOCUMENTS,
+      sizeBytes = 512L,
+      dateModifiedMillis = 1_700_000_000_000L,
+      relativePath = "Documents",
+    )
+    var triggeredAction: com.example.domain.SwipeFileAction? = null
+
+    composeRule.setContent {
+      AetherFilesTheme {
+        com.example.core.ui.FileListRow(
+          item = docItem,
+          thumbnailsEnabled = true,
+          isSelected = false,
+          selectionMode = false,
+          isStarred = false,
+          onClick = {},
+          onLongClick = {},
+          onOpen = {},
+          onShare = {},
+          onRename = {},
+          onMoveOrCopy = {},
+          onStarToggle = {},
+          onMoveToSafeFolder = {},
+          onTrashOrDelete = {},
+          onInfo = {},
+          swipeGesturesEnabled = true,
+          leftSwipeAction = com.example.domain.SwipeFileAction.TRASH,
+          rightSwipeAction = com.example.domain.SwipeFileAction.STAR,
+          swipeActivationDistanceDp = 40,
+          onSwipeAction = { action -> triggeredAction = action },
+        )
+      }
+    }
+
+    composeRule.onNodeWithTag("file_row_notes.txt").performTouchInput { swipeRight() }
+    composeRule.waitForIdle()
+
+    // Non-destructive guarantee: swipe only reveals the button; it must not execute until clicked.
+    assertEquals(null, triggeredAction)
+    composeRule.onNodeWithTag("swipe_right_action_notes.txt").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    assertEquals(com.example.domain.SwipeFileAction.STAR, triggeredAction)
   }
 }

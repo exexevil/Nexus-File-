@@ -70,6 +70,24 @@ object FileCategorizer {
   fun isInternalPdfViewable(extension: String, mimeType: String): Boolean {
     return extension.equals("pdf", ignoreCase = true) || mimeType.equals("application/pdf", ignoreCase = true)
   }
+
+  fun isImageThumbnailCandidate(item: FileItem): Boolean {
+    if (item.isDirectory) return false
+    val lowerMime = item.mimeType.lowercase(Locale.ROOT)
+    val ext = item.extension.lowercase(Locale.ROOT).ifBlank { extractExtension(item.name) }
+    return item.category == FileCategory.IMAGES ||
+      lowerMime.startsWith("image/") ||
+      ext in imageExtensions
+  }
+
+  fun isVideoThumbnailCandidate(item: FileItem): Boolean {
+    if (item.isDirectory) return false
+    val lowerMime = item.mimeType.lowercase(Locale.ROOT)
+    val ext = item.extension.lowercase(Locale.ROOT).ifBlank { extractExtension(item.name) }
+    return item.category == FileCategory.VIDEOS ||
+      lowerMime.startsWith("video/") ||
+      ext in videoExtensions
+  }
 }
 
 object FileSorter {

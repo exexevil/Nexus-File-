@@ -59,7 +59,9 @@ class SafStorageBrowser(private val context: Context) {
       throw SecurityException("Restricted Android app directory cannot be browsed directly on scoped storage.")
     }
 
-    val children = dir.listFiles() ?: throw SecurityException("Folder contents unavailable under scoped storage. Authorize this folder via SAF.")
+    val children = dir.listFiles() ?: throw SecurityException(
+      "Folder contents require All Files Access on Android 11+ or SAF authorization. Grant All Files Access or pick this folder via SAF.",
+    )
     return children.mapNotNull { child ->
       val hidden = child.isHidden || child.name.startsWith(".")
       if (!includeHidden && hidden) return@mapNotNull null
@@ -178,19 +180,33 @@ class SafStorageBrowser(private val context: Context) {
         "png" -> "image/png"
         "webp" -> "image/webp"
         "gif" -> "image/gif"
-        "mp4" -> "video/mp4"
+        "bmp" -> "image/bmp"
+        "heic", "heif" -> "image/heic"
+        "avif" -> "image/avif"
+        "dng" -> "image/x-adobe-dng"
+        "mp4", "m4v" -> "video/mp4"
         "mkv" -> "video/x-matroska"
         "webm" -> "video/webm"
+        "mov" -> "video/quicktime"
+        "avi" -> "video/x-msvideo"
+        "3gp" -> "video/3gpp"
+        "ts" -> "video/mp2t"
+        "flv" -> "video/x-flv"
         "mp3" -> "audio/mpeg"
         "flac" -> "audio/flac"
         "wav" -> "audio/wav"
-        "m4a" -> "audio/mp4"
+        "m4a", "aac" -> "audio/mp4"
         "ogg", "opus" -> "audio/ogg"
         "pdf" -> "application/pdf"
         "txt", "log", "md" -> "text/plain"
         "json" -> "application/json"
         "csv" -> "text/csv"
         "zip" -> "application/zip"
+        "rar" -> "application/vnd.rar"
+        "7z" -> "application/x-7z-compressed"
+        "tar" -> "application/x-tar"
+        "gz" -> "application/gzip"
+        "apk" -> "application/vnd.android.package-archive"
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"

@@ -13,6 +13,7 @@ import coil.ImageLoader
 import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.example.core.permissions.StoragePermissionManager
@@ -39,6 +40,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 @OptIn(UnstableApi::class)
 class AppContainer(private val appContext: Context) {
@@ -93,8 +96,9 @@ class AppContainer(private val appContext: Context) {
           .build()
       }
       .crossfade(false)
+      .respectCacheHeaders(false)
       .eventListener(object : coil.EventListener {
-        private val starts = mutableMapOf<ImageRequest, Long>()
+        private val starts = ConcurrentHashMap<ImageRequest, Long>()
         override fun onStart(request: ImageRequest) {
           starts[request] = SystemClock.elapsedRealtime()
         }
@@ -106,8 +110,25 @@ class AppContainer(private val appContext: Context) {
             result.dataSource == coil.decode.DataSource.DISK
           performanceMonitor.thumbnails.recordLoad(duration, fromCache)
         }
+
+        override fun onError(request: ImageRequest, result: ErrorResult) {
+          starts.remove(request)
+          performanceMonitor.thumbnails.recordFailure()
+        }
+
+        override fun onCancel(request: ImageRequest) {
+          starts.remove(request)
+        }
       })
       .build()
+  }
+
+  @OptIn(coil.annotation.ExperimentalCoilApi::class)
+  suspend fun clearThumbnailCache() = withContext(Dispatchers.IO) {
+    runCatching {
+      imageLoader.memoryCache?.clear()
+      imageLoader.diskCache?.clear()
+    }
   }
 
   private var observerJob: Job? = null

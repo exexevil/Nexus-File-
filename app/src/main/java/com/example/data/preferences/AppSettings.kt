@@ -6,12 +6,19 @@ import com.example.domain.AudioPlayerTheme
 import com.example.domain.AudioVisualizerStyle
 import com.example.domain.CardAppearance
 import com.example.domain.DoubleTapAction
+import com.example.domain.FileDoubleTapBehavior
 import com.example.domain.GlobalThemeStyle
 import com.example.domain.LayoutMode
+import com.example.domain.NavDestinationId
+import com.example.domain.NavigationLabelMode
+import com.example.domain.NavigationStyle
 import com.example.domain.SearchScope
 import com.example.domain.SortDirection
 import com.example.domain.SortField
 import com.example.domain.StartupDestination
+import com.example.domain.SwipeFileAction
+import com.example.domain.SwipeSensitivity
+import com.example.domain.ThumbnailQuality
 import com.example.domain.VideoAspectMode
 
 @Immutable
@@ -30,12 +37,36 @@ data class AppSettings(
   val searchScope: SearchScope = SearchScope.ALL_FILES,
   val searchSuggestionsEnabled: Boolean = true,
 
-  // Browse
+  // Browse & Thumbnails
   val showHiddenFiles: Boolean = false,
   val hideAppSuggestions: Boolean = false,
   val defaultSortField: SortField = SortField.DATE_MODIFIED,
   val defaultSortDirection: SortDirection = SortDirection.DESCENDING,
   val thumbnailsEnabled: Boolean = true,
+  val imageThumbnailsEnabled: Boolean = true,
+  val videoThumbnailsEnabled: Boolean = true,
+  val thumbnailQuality: ThumbnailQuality = ThumbnailQuality.BALANCED,
+
+  // File & Navigation Gestures
+  val fileSwipeGesturesEnabled: Boolean = true,
+  val leftSwipeAction: SwipeFileAction = SwipeFileAction.INFO,
+  val rightSwipeAction: SwipeFileAction = SwipeFileAction.STAR,
+  val fileDoubleTapBehavior: FileDoubleTapBehavior = FileDoubleTapBehavior.DISABLED,
+  val longPressSelectionEnabled: Boolean = true,
+  val pullToRefreshEnabled: Boolean = true,
+  val gestureHapticFeedbackEnabled: Boolean = true,
+  val swipeSensitivity: SwipeSensitivity = SwipeSensitivity.BALANCED,
+  val swipeActivationDistanceDp: Int = 56,
+
+  // Navigation Customization
+  val navigationStyle: NavigationStyle = NavigationStyle.BOTTOM_BAR,
+  val navigationOrder: List<NavDestinationId> = NavDestinationId.DEFAULT_ORDER,
+  val visibleNavDestinations: Set<NavDestinationId> = NavDestinationId.DEFAULT_VISIBLE,
+  val navigationLabelMode: NavigationLabelMode = NavigationLabelMode.ALWAYS,
+  val compactNavigationBar: Boolean = false,
+  val showBottomNavigation: Boolean = true,
+  val edgeSwipeDrawerEnabled: Boolean = true,
+  val horizontalTabSwipeEnabled: Boolean = false,
 
   // Clean
   val scanDuplicatesEnabled: Boolean = true,

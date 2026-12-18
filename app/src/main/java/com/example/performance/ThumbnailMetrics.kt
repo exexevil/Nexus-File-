@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 data class ThumbnailMetricsSnapshot(
   val totalLoads: Long = 0L,
   val cacheHits: Long = 0L,
+  val failedLoads: Long = 0L,
   val averageLoadMs: Double = 0.0,
   val lastLoadMs: Long = 0L,
 )
@@ -28,6 +29,13 @@ class ThumbnailMetrics {
         averageLoadMs = totalDurationMs.toDouble() / count.toDouble(),
         lastLoadMs = durationMs,
       )
+    }
+  }
+
+  @Synchronized
+  fun recordFailure() {
+    _snapshot.update { current ->
+      current.copy(failedLoads = current.failedLoads + 1L)
     }
   }
 }

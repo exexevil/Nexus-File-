@@ -154,8 +154,30 @@ class DomainAndStorageUnitTest {
     val thumbs = ThumbnailMetrics()
     thumbs.recordLoad(durationMs = 12L, fromMemoryOrDiskCache = true)
     thumbs.recordLoad(durationMs = 40L, fromMemoryOrDiskCache = false)
+    thumbs.recordFailure()
     assertEquals(2L, thumbs.snapshot.value.totalLoads)
     assertEquals(1L, thumbs.snapshot.value.cacheHits)
+    assertEquals(1L, thumbs.snapshot.value.failedLoads)
+  }
+
+  @Test
+  fun thumbnailCandidates_detectImagesAndVideosAcrossDownloadAndOtherCategories() {
+    val downloadPng = file("receipt.png", category = FileCategory.DOWNLOADS, relPath = "Download")
+      .copy(mimeType = "image/png")
+    val safBmp = file("scan.bmp", category = FileCategory.OTHER, relPath = "Authorized")
+      .copy(mimeType = "application/octet-stream")
+    val webmClip = file("demo.webm", category = FileCategory.DOWNLOADS, relPath = "Download")
+      .copy(mimeType = "application/octet-stream")
+    val folder = file("Camera", isDir = true, category = FileCategory.FOLDERS)
+    val pdf = file("manual.pdf", category = FileCategory.DOCUMENTS).copy(mimeType = "application/pdf")
+
+    assertTrue(FileCategorizer.isImageThumbnailCandidate(downloadPng))
+    assertTrue(FileCategorizer.isImageThumbnailCandidate(safBmp))
+    assertTrue(FileCategorizer.isVideoThumbnailCandidate(webmClip))
+    assertFalse(FileCategorizer.isImageThumbnailCandidate(folder))
+    assertFalse(FileCategorizer.isVideoThumbnailCandidate(folder))
+    assertFalse(FileCategorizer.isImageThumbnailCandidate(pdf))
+    assertFalse(FileCategorizer.isVideoThumbnailCandidate(pdf))
   }
 
   private fun file(

@@ -1,8 +1,8 @@
 # Known Limitations & Platform Constraints
 
-## 1. Android Scoped Storage Boundaries (No `MANAGE_EXTERNAL_STORAGE`)
-- On Android 11+ (API 30+), non-media files outside app-private storage (such as arbitrary documents in `/Documents` or `/Download` created by other apps) cannot be enumerated via raw `java.io.File` paths without `MANAGE_EXTERNAL_STORAGE`.
-- **Legitimate Behavior Implemented**: Users explicitly grant persistent folder access via Android's Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`), which Aether Files persists across restarts via `takePersistableUriPermission`.
+## 1. Android Scoped Storage & `/Android/data` / `/Android/obb` Boundaries
+- Even when the user grants `MANAGE_EXTERNAL_STORAGE` ("All Files Access") on Android 11+ (API 30+), Android continues to restrict direct filesystem access to `/Android/data` and `/Android/obb`. Aether Files explicitly avoids forced bypass tricks and recommends authorizing specific directories via Android's Storage Access Framework (`OpenDocumentTree`) when supported by the OS.
+- When the user declines `MANAGE_EXTERNAL_STORAGE` and grants partial or scoped media permissions, non-media files outside app-private storage are accessed via persisted SAF folder trees (`takePersistableUriPermission`), which can be viewed and revoked in **Settings → Storage & Access**.
 - On Android 11+, deleting or moving MediaStore files not owned by Aether Files may prompt the Android OS system consent sheet (`MediaStore.createTrashRequest` / `createDeleteRequest`) via `RecoverableSecurityException` or batch request APIs.
 
 ## 2. Safe Folder Encryption & PIN Recovery
@@ -15,5 +15,5 @@
 - `PcmVisualizerAudioProcessor` processes PCM-16 decoded buffers directly inside ExoPlayer's pipeline (supporting MP3, AAC, FLAC, WAV, OGG, etc. decoded to PCM), without supporting compressed offload passthrough visualization.
 
 ## 4. Verification Environment Limits
-- **No Physical Device / ADB / Emulator in Build Container**: Instrumented Android tests (`:benchmark:connectedDebugAndroidTest`), hardware `JankStats` GPU frame timings, `StartupBenchmark`, `BiometricPrompt` UI sheets, Picture-in-Picture transitions, and MediaStore OS deletion consent sheets could not be executed in this container and require a physical Android device or KVM-capable GitHub Actions / local emulator.
+- **No Physical Device / ADB / Emulator in Build Container**: Instrumented Android tests (`:benchmark:connectedDebugAndroidTest`), hardware `JankStats` GPU frame timings, `StartupBenchmark`, real Android `MediaMetadataRetriever` video frame decoding, `MANAGE_EXTERNAL_STORAGE` OS system settings toggle, `BiometricPrompt` UI sheets, Picture-in-Picture transitions, and MediaStore OS deletion consent sheets could not be executed in this container and require a physical Android device or KVM-capable GitHub Actions / local emulator.
 - **Release Signing**: `app/build.gradle.kts` `release` signingConfig reads `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` from environment variables. Release APK/AAB signing requires supplying your upload keystore credentials; the included GitHub Actions CI builds and uploads the signed `app-debug.apk`.

@@ -9,6 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,12 +40,16 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,8 +68,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,10 +82,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -95,6 +109,7 @@ import com.example.core.ui.ConflictResolutionDialog
 import com.example.core.ui.DestinationFolderDialog
 import com.example.core.ui.FileInfoDialog
 import com.example.core.ui.InternalDocumentViewerDialog
+import com.example.core.ui.LocalAetherImageLoader
 import com.example.core.ui.MiniAudioPlayerBar
 import com.example.core.ui.OperationsProgressBanner
 import com.example.core.ui.TextInputDialog
@@ -112,6 +127,9 @@ import com.example.domain.FileCategorizer
 import com.example.domain.FileCategory
 import com.example.domain.FileItem
 import com.example.domain.FormatUtils
+import com.example.domain.NavDestinationId
+import com.example.domain.NavigationLabelMode
+import com.example.domain.NavigationStyle
 import com.example.domain.StartupDestination
 import com.example.feature.browser.StorageBrowserScreen
 import com.example.feature.browser.StorageBrowserViewModel
@@ -128,6 +146,7 @@ import com.example.feature.player.AudioPlayerScreen
 import com.example.feature.player.AudioSettingsScreen
 import com.example.feature.player.VideoPlayerScreen
 import com.example.feature.settings.AppearanceScreen
+import com.example.feature.settings.NavigationCustomizationScreen
 import com.example.feature.settings.SettingsScreen
 import com.example.feature.trash.TrashScreen
 import com.example.security.PinHasher
@@ -237,6 +256,27 @@ fun AetherAppShell(
       snackbarHostState.showSnackbar(msg)
       homeViewModel.clearStatusMessage()
     }
+  }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val previous = homeState.permissionState
+        val refreshed = container.permissionManager.currentState()
+        homeViewModel.refreshPermissionsAndStorage()
+        if (refreshed.accessLevel != previous.accessLevel ||
+          refreshed.allFilesAccessGranted != previous.allFilesAccessGranted
+        ) {
+          homeViewModel.forceRescan()
+        }
+        if (currentDest?.hasRoute<BrowserRoute>() == true) {
+          browserViewModel.refresh()
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   // Modal & Operation UI State
@@ -422,6 +462,13 @@ fun AetherAppShell(
     permissionLauncher.launch(perms.toTypedArray())
   }
 
+  fun requestAllFilesAccess() {
+    val intent = container.permissionManager.createAllFilesAccessIntent()
+    runCatching { context.startActivity(intent) }.onFailure {
+      homeViewModel.postMessage("Unable to open All Files Access settings on this device.")
+    }
+  }
+
   fun launchExternalViewer(item: FileItem) {
     val intent = homeViewModel.buildExternalOpenIntent(item)
     if (intent == null) {
@@ -565,6 +612,7 @@ fun AetherAppShell(
           onRemoveSearchHistory = homeViewModel::removeSearchHistoryItem,
           onClearSearchHistory = homeViewModel::clearSearchHistory,
           onRequestPermissions = ::requestAllPermissions,
+          onRequestAllFilesAccess = ::requestAllFilesAccess,
           onOpenSystemSettings = { context.startActivity(container.permissionManager.createAppSettingsIntent()) },
           onAuthorizeSafFolder = {
             safPurpose = SafPickerPurpose.AUTHORIZE_VOLUME
@@ -792,6 +840,10 @@ fun AetherAppShell(
           onToggleStarFile = homeViewModel::toggleStarred,
           onMoveToSafeFolder = ::importFileToSafeFolder,
           onShowInfo = { item -> infoTarget = item },
+          settings = settings,
+          hasAllFilesAccess = homeState.permissionState.allFilesAccessGranted,
+          isAllFilesAccessSupported = homeState.permissionState.isAllFilesAccessSupported,
+          onRequestAllFilesAccess = ::requestAllFilesAccess,
         )
       }
 
@@ -839,6 +891,7 @@ fun AetherAppShell(
           onClearVideoHistory = {
             scope.launch(Dispatchers.IO) { container.database.videoPlaybackDao().clearHistory() }
           },
+          settings = settings,
         )
       }
 
@@ -984,11 +1037,42 @@ fun AetherAppShell(
           onOpenAppearance = { navigateTracked(AppearanceRoute) },
           onOpenAudioSettings = { navigateTracked(AudioSettingsRoute) },
           onOpenDiagnostics = { navigateTracked(DiagnosticsRoute) },
+          permissionState = homeState.permissionState,
+          onRequestAllFilesAccess = ::requestAllFilesAccess,
+          onRequestMediaPermissions = ::requestAllPermissions,
+          onRefreshPermissions = {
+            homeViewModel.refreshPermissionsAndStorage()
+            homeViewModel.forceRescan()
+            homeViewModel.postMessage("Storage permissions refreshed")
+          },
+          onAuthorizeSafFolder = {
+            safPurpose = SafPickerPurpose.AUTHORIZE_VOLUME
+            safTreeLauncher.launch(null)
+          },
+          onRevokeSafFolder = homeViewModel::revokeSafFolder,
+          onOpenAppSettings = { context.startActivity(container.permissionManager.createAppSettingsIntent()) },
+          onClearThumbnailCache = {
+            scope.launch {
+              container.clearThumbnailCache()
+              homeViewModel.postMessage("Thumbnail cache cleared")
+            }
+          },
+          onOpenNavigationCustomization = { navigateTracked(NavigationCustomizationRoute) },
         )
       }
 
       composable<AppearanceRoute> {
         AppearanceScreen(
+          settings = settings,
+          onBack = { navController.popBackStack() },
+          onUpdateSettings = { block ->
+            scope.launch { container.settingsDataStore.update(block) }
+          },
+        )
+      }
+
+      composable<NavigationCustomizationRoute> {
+        NavigationCustomizationScreen(
           settings = settings,
           onBack = { navController.popBackStack() },
           onUpdateSettings = { block ->
@@ -1010,201 +1094,285 @@ fun AetherAppShell(
     }
   }
 
-  ModalNavigationDrawer(
-    drawerState = drawerState,
-    gesturesEnabled = !isFullScreenMedia,
-    drawerContent = {
-      ModalDrawerSheet(
-        drawerContainerColor = tokens.surface,
-        modifier = Modifier.testTag("navigation_drawer"),
-      ) {
-        Column(
-          modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+  val orderedVisibleNavs = remember(settings.navigationOrder, settings.visibleNavDestinations) {
+    settings.navigationOrder.filter { it in settings.visibleNavDestinations }
+  }
+
+  fun isNavSelected(destId: NavDestinationId): Boolean = when (destId) {
+    NavDestinationId.CLEAN -> currentDest?.hasRoute<CleanRoute>() == true
+    NavDestinationId.BROWSE -> currentDest?.hasRoute<HomeRoute>() == true
+    NavDestinationId.SAFE_FOLDER -> currentDest?.hasRoute<SafeFolderRoute>() == true
+    NavDestinationId.COLLECTIONS -> currentDest?.hasRoute<CollectionsRoute>() == true
+    NavDestinationId.STARRED -> currentDest?.hasRoute<StarredRoute>() == true
+    NavDestinationId.TRASH -> currentDest?.hasRoute<TrashRoute>() == true
+    NavDestinationId.SETTINGS -> currentDest?.hasRoute<SettingsRoute>() == true
+  }
+
+  fun navigateToNavDestination(destId: NavDestinationId) {
+    when (destId) {
+      NavDestinationId.CLEAN -> navigateTracked(CleanRoute)
+      NavDestinationId.BROWSE -> navigateTracked(HomeRoute)
+      NavDestinationId.SAFE_FOLDER -> navigateTracked(SafeFolderRoute)
+      NavDestinationId.COLLECTIONS -> navigateTracked(CollectionsRoute)
+      NavDestinationId.STARRED -> navigateTracked(StarredRoute)
+      NavDestinationId.TRASH -> navigateTracked(TrashRoute)
+      NavDestinationId.SETTINGS -> navigateTracked(SettingsRoute)
+    }
+  }
+
+  val activePrimaryNavIndex = orderedVisibleNavs.indexOfFirst { isNavSelected(it) }
+
+  CompositionLocalProvider(LocalAetherImageLoader provides container.imageLoader) {
+    ModalNavigationDrawer(
+      drawerState = drawerState,
+      gesturesEnabled = !isFullScreenMedia && settings.edgeSwipeDrawerEnabled,
+      drawerContent = {
+        ModalDrawerSheet(
+          drawerContainerColor = tokens.surface,
+          modifier = Modifier.testTag("navigation_drawer"),
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
-            Image(
-              painter = painterResource(id = R.drawable.ic_aether_logo_fg),
-              contentDescription = "Aether Files logo",
-              modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp)),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-              Text("Aether Files", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-              Text("Private Storage & Media", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+          Column(
+            modifier = Modifier
+              .verticalScroll(rememberScrollState())
+              .padding(16.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
+              Image(
+                painter = painterResource(id = R.drawable.ic_aether_logo_fg),
+                contentDescription = "Aether Files logo",
+                modifier = Modifier
+                  .size(44.dp)
+                  .clip(RoundedCornerShape(12.dp)),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column {
+                Text("Aether Files", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text("Private Storage & Media", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+              }
             }
-          }
-          HorizontalDivider(color = tokens.borderSubtle)
-          Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = tokens.borderSubtle)
+            Spacer(modifier = Modifier.height(8.dp))
 
-          DrawerItemRow("Home", Icons.Default.Home, currentDest?.hasRoute<HomeRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(HomeRoute)
-          }
-          DrawerItemRow("Browse Storage", Icons.Default.Folder, currentDest?.hasRoute<BrowserRoute>() == true) {
-            scope.launch { drawerState.close() }
-            val uri = homeViewModel.defaultInternalRootUri()
-            browserViewModel.openRoot("Internal Storage", uri)
-            navigateTracked(BrowserRoute("Internal Storage", uri))
-          }
-          DrawerItemRow("Clean", Icons.Default.CleaningServices, currentDest?.hasRoute<CleanRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(CleanRoute)
-          }
-          DrawerItemRow("Trash (${trashEntries.size})", Icons.Default.DeleteOutline, currentDest?.hasRoute<TrashRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(TrashRoute)
-          }
-          DrawerItemRow("Starred (${starredEntities.size})", Icons.Default.Star, currentDest?.hasRoute<StarredRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(StarredRoute)
-          }
-          DrawerItemRow("Safe Folder (${safeEntries.size})", Icons.Default.Lock, currentDest?.hasRoute<SafeFolderRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(SafeFolderRoute)
-          }
-          DrawerItemRow("Collections", Icons.Default.CollectionsBookmark, currentDest?.hasRoute<CollectionsRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(CollectionsRoute)
-          }
-
-          HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = tokens.borderSubtle)
-
-          DrawerItemRow("Appearance", Icons.Default.Palette, currentDest?.hasRoute<AppearanceRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(AppearanceRoute)
-          }
-          DrawerItemRow("Settings", Icons.Default.Settings, currentDest?.hasRoute<SettingsRoute>() == true) {
-            scope.launch { drawerState.close() }
-            navigateTracked(SettingsRoute)
-          }
-          if (BuildConfig.DEBUG) {
-            DrawerItemRow("Debug Diagnostics", Icons.Default.BugReport, currentDest?.hasRoute<DiagnosticsRoute>() == true) {
+            DrawerItemRow("Home", Icons.Default.Home, currentDest?.hasRoute<HomeRoute>() == true) {
               scope.launch { drawerState.close() }
-              navigateTracked(DiagnosticsRoute)
+              navigateTracked(HomeRoute)
+            }
+            DrawerItemRow("Browse Storage", Icons.Default.Folder, currentDest?.hasRoute<BrowserRoute>() == true) {
+              scope.launch { drawerState.close() }
+              val uri = homeViewModel.defaultInternalRootUri()
+              browserViewModel.openRoot("Internal Storage", uri)
+              navigateTracked(BrowserRoute("Internal Storage", uri))
+            }
+            DrawerItemRow("Clean", Icons.Default.CleaningServices, currentDest?.hasRoute<CleanRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(CleanRoute)
+            }
+            DrawerItemRow("Trash (${trashEntries.size})", Icons.Default.DeleteOutline, currentDest?.hasRoute<TrashRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(TrashRoute)
+            }
+            DrawerItemRow("Starred (${starredEntities.size})", Icons.Default.Star, currentDest?.hasRoute<StarredRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(StarredRoute)
+            }
+            DrawerItemRow("Safe Folder (${safeEntries.size})", Icons.Default.Lock, currentDest?.hasRoute<SafeFolderRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(SafeFolderRoute)
+            }
+            DrawerItemRow("Collections", Icons.Default.CollectionsBookmark, currentDest?.hasRoute<CollectionsRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(CollectionsRoute)
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = tokens.borderSubtle)
+
+            DrawerItemRow("Customize Navigation", Icons.Default.Navigation, currentDest?.hasRoute<NavigationCustomizationRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(NavigationCustomizationRoute)
+            }
+            DrawerItemRow("Appearance", Icons.Default.Palette, currentDest?.hasRoute<AppearanceRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(AppearanceRoute)
+            }
+            DrawerItemRow("Settings", Icons.Default.Settings, currentDest?.hasRoute<SettingsRoute>() == true) {
+              scope.launch { drawerState.close() }
+              navigateTracked(SettingsRoute)
+            }
+            if (BuildConfig.DEBUG) {
+              DrawerItemRow("Debug Diagnostics", Icons.Default.BugReport, currentDest?.hasRoute<DiagnosticsRoute>() == true) {
+                scope.launch { drawerState.close() }
+                navigateTracked(DiagnosticsRoute)
+              }
             }
           }
         }
-      }
-    },
-  ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-      val useNavRail = maxWidth >= 600.dp
+      },
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = !isFullScreenMedia &&
+          settings.navigationStyle != NavigationStyle.DRAWER_ONLY &&
+          (settings.navigationStyle == NavigationStyle.NAV_RAIL || maxWidth >= 600.dp) &&
+          orderedVisibleNavs.isNotEmpty()
+        val useBottomBar = !isFullScreenMedia &&
+          !useNavRail &&
+          settings.navigationStyle == NavigationStyle.BOTTOM_BAR &&
+          settings.showBottomNavigation &&
+          orderedVisibleNavs.isNotEmpty()
 
-      Scaffold(
-        containerColor = tokens.background,
-        contentWindowInsets = if (isFullScreenMedia) WindowInsets(0, 0, 0, 0) else WindowInsets.navigationBars,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-          if (!isFullScreenMedia && !useNavRail) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-              OperationsProgressBanner(
-                operations = operations,
-                onCancel = container.fileOperationManager::cancelOperation,
-                onDismissCompleted = container.fileOperationManager::dismissCompletedOperations,
-              )
-              audioState.currentTrack?.let { track ->
-                MiniAudioPlayerBar(
-                  track = track,
-                  isPlaying = audioState.isPlaying,
-                  onTogglePlayPause = container.audioEngineController::togglePlayPause,
-                  onNext = container.audioEngineController::next,
-                  onClick = { navigateTracked(AudioPlayerRoute) },
+        Scaffold(
+          containerColor = tokens.background,
+          contentWindowInsets = if (isFullScreenMedia) WindowInsets(0, 0, 0, 0) else WindowInsets.navigationBars,
+          snackbarHost = { SnackbarHost(snackbarHostState) },
+          bottomBar = {
+            if (!isFullScreenMedia && !useNavRail) {
+              Column(modifier = Modifier.fillMaxWidth()) {
+                OperationsProgressBanner(
+                  operations = operations,
+                  onCancel = container.fileOperationManager::cancelOperation,
+                  onDismissCompleted = container.fileOperationManager::dismissCompletedOperations,
                 )
-              }
-              NavigationBar(containerColor = tokens.surface) {
-                NavigationBarItem(
-                  selected = currentDest?.hasRoute<CleanRoute>() == true,
-                  onClick = { navigateTracked(CleanRoute) },
-                  icon = { Icon(Icons.Default.CleaningServices, contentDescription = "Clean") },
-                  label = { Text("Clean") },
-                  modifier = Modifier.testTag("nav_clean"),
-                )
-                NavigationBarItem(
-                  selected = currentDest?.hasRoute<HomeRoute>() == true,
-                  onClick = { navigateTracked(HomeRoute) },
-                  icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                  label = { Text("Browse") },
-                  modifier = Modifier.testTag("nav_browse"),
-                )
-                NavigationBarItem(
-                  selected = currentDest?.hasRoute<SafeFolderRoute>() == true,
-                  onClick = { navigateTracked(SafeFolderRoute) },
-                  icon = { Icon(Icons.Default.Lock, contentDescription = "Safe Folder") },
-                  label = { Text("Safe") },
-                  modifier = Modifier.testTag("nav_safe"),
-                )
-                NavigationBarItem(
-                  selected = currentDest?.hasRoute<SettingsRoute>() == true,
-                  onClick = { navigateTracked(SettingsRoute) },
-                  icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-                  label = { Text("Settings") },
-                  modifier = Modifier.testTag("nav_settings"),
-                )
-              }
-            }
-          }
-        },
-      ) { innerPadding ->
-        Row(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
-            .let { if (!isFullScreenMedia) it.statusBarsPadding() else it },
-        ) {
-          if (!isFullScreenMedia && useNavRail) {
-            NavigationRail(
-              containerColor = tokens.surface,
-              modifier = Modifier.fillMaxHeight(),
-            ) {
-              NavigationRailItem(
-                selected = currentDest?.hasRoute<HomeRoute>() == true,
-                onClick = { navigateTracked(HomeRoute) },
-                icon = { Icon(Icons.Default.Home, contentDescription = "Browse") },
-                label = { Text("Browse") },
-              )
-              NavigationRailItem(
-                selected = currentDest?.hasRoute<CleanRoute>() == true,
-                onClick = { navigateTracked(CleanRoute) },
-                icon = { Icon(Icons.Default.CleaningServices, contentDescription = "Clean") },
-                label = { Text("Clean") },
-              )
-              NavigationRailItem(
-                selected = currentDest?.hasRoute<SafeFolderRoute>() == true,
-                onClick = { navigateTracked(SafeFolderRoute) },
-                icon = { Icon(Icons.Default.Lock, contentDescription = "Safe") },
-                label = { Text("Safe") },
-              )
-              NavigationRailItem(
-                selected = currentDest?.hasRoute<SettingsRoute>() == true,
-                onClick = { navigateTracked(SettingsRoute) },
-                icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-                label = { Text("Settings") },
-              )
-            }
-          }
+                audioState.currentTrack?.let { track ->
+                  MiniAudioPlayerBar(
+                    track = track,
+                    isPlaying = audioState.isPlaying,
+                    onTogglePlayPause = container.audioEngineController::togglePlayPause,
+                    onNext = container.audioEngineController::next,
+                    onClick = { navigateTracked(AudioPlayerRoute) },
+                  )
+                }
+                if (useBottomBar) {
+                  val hasOverflow = orderedVisibleNavs.size > 5
+                  val barItems = if (hasOverflow) orderedVisibleNavs.take(4) else orderedVisibleNavs
+                  val overflowItems = if (hasOverflow) orderedVisibleNavs.drop(4) else emptyList()
+                  var overflowMenuExpanded by remember { mutableStateOf(false) }
 
-          Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            if (!isFullScreenMedia && useNavRail) {
-              OperationsProgressBanner(
-                operations = operations,
-                onCancel = container.fileOperationManager::cancelOperation,
-                onDismissCompleted = container.fileOperationManager::dismissCompletedOperations,
-              )
-              audioState.currentTrack?.let { track ->
-                MiniAudioPlayerBar(
-                  track = track,
-                  isPlaying = audioState.isPlaying,
-                  onTogglePlayPause = container.audioEngineController::togglePlayPause,
-                  onNext = container.audioEngineController::next,
-                  onClick = { navigateTracked(AudioPlayerRoute) },
-                )
+                  NavigationBar(
+                    containerColor = tokens.surface,
+                    modifier = if (settings.compactNavigationBar) Modifier.height(64.dp) else Modifier,
+                  ) {
+                    barItems.forEach { destId ->
+                      val selected = isNavSelected(destId)
+                      NavigationBarItem(
+                        selected = selected,
+                        onClick = { navigateToNavDestination(destId) },
+                        icon = { Icon(navDestinationIcon(destId), contentDescription = destId.label) },
+                        label = when (settings.navigationLabelMode) {
+                          NavigationLabelMode.ALWAYS -> ({ Text(destId.label) })
+                          NavigationLabelMode.SELECTED_ONLY -> if (selected) ({ Text(destId.label) }) else null
+                          NavigationLabelMode.HIDDEN -> null
+                        },
+                        alwaysShowLabel = settings.navigationLabelMode == NavigationLabelMode.ALWAYS,
+                        modifier = Modifier.testTag(navDestinationTestTag(destId)),
+                      )
+                    }
+                    if (hasOverflow) {
+                      NavigationBarItem(
+                        selected = overflowItems.any { isNavSelected(it) },
+                        onClick = { overflowMenuExpanded = true },
+                        icon = {
+                          Box {
+                            Icon(Icons.Default.MoreHoriz, contentDescription = "More destinations")
+                            DropdownMenu(
+                              expanded = overflowMenuExpanded,
+                              onDismissRequest = { overflowMenuExpanded = false },
+                            ) {
+                              overflowItems.forEach { extra ->
+                                DropdownMenuItem(
+                                  text = { Text(extra.label) },
+                                  leadingIcon = { Icon(navDestinationIcon(extra), contentDescription = null) },
+                                  onClick = {
+                                    overflowMenuExpanded = false
+                                    navigateToNavDestination(extra)
+                                  },
+                                )
+                              }
+                            }
+                          }
+                        },
+                        label = if (settings.navigationLabelMode != NavigationLabelMode.HIDDEN) ({ Text("More") }) else null,
+                        modifier = Modifier.testTag("nav_more_overflow"),
+                      )
+                    }
+                  }
+                }
               }
             }
-            navGraphContent(Modifier.weight(1f).fillMaxWidth())
+          },
+        ) { innerPadding ->
+          val density = LocalDensity.current
+          val tabSwipeThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
+          var tabDragAccum by remember { mutableFloatStateOf(0f) }
+          val canTabSwipe = !isFullScreenMedia &&
+            settings.horizontalTabSwipeEnabled &&
+            activePrimaryNavIndex >= 0 &&
+            orderedVisibleNavs.size > 1 &&
+            currentDest?.hasRoute<BrowserRoute>() != true &&
+            currentDest?.hasRoute<CategoryRoute>() != true
+
+          Row(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(innerPadding)
+              .let { if (!isFullScreenMedia) it.statusBarsPadding() else it }
+              .draggable(
+                state = rememberDraggableState { delta -> tabDragAccum += delta },
+                orientation = Orientation.Horizontal,
+                enabled = canTabSwipe,
+                onDragStarted = { tabDragAccum = 0f },
+                onDragStopped = {
+                  if (canTabSwipe) {
+                    if (tabDragAccum <= -tabSwipeThresholdPx && activePrimaryNavIndex + 1 < orderedVisibleNavs.size) {
+                      navigateToNavDestination(orderedVisibleNavs[activePrimaryNavIndex + 1])
+                    } else if (tabDragAccum >= tabSwipeThresholdPx && activePrimaryNavIndex > 0) {
+                      navigateToNavDestination(orderedVisibleNavs[activePrimaryNavIndex - 1])
+                    }
+                  }
+                  tabDragAccum = 0f
+                },
+              ),
+          ) {
+            if (useNavRail) {
+              NavigationRail(
+                containerColor = tokens.surface,
+                modifier = Modifier.fillMaxHeight(),
+              ) {
+                orderedVisibleNavs.forEach { destId ->
+                  val selected = isNavSelected(destId)
+                  NavigationRailItem(
+                    selected = selected,
+                    onClick = { navigateToNavDestination(destId) },
+                    icon = { Icon(navDestinationIcon(destId), contentDescription = destId.label) },
+                    label = when (settings.navigationLabelMode) {
+                      NavigationLabelMode.ALWAYS -> ({ Text(destId.label) })
+                      NavigationLabelMode.SELECTED_ONLY -> if (selected) ({ Text(destId.label) }) else null
+                      NavigationLabelMode.HIDDEN -> null
+                    },
+                    alwaysShowLabel = settings.navigationLabelMode == NavigationLabelMode.ALWAYS,
+                    modifier = Modifier.testTag(navDestinationTestTag(destId)),
+                  )
+                }
+              }
+            }
+
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+              if (!isFullScreenMedia && useNavRail) {
+                OperationsProgressBanner(
+                  operations = operations,
+                  onCancel = container.fileOperationManager::cancelOperation,
+                  onDismissCompleted = container.fileOperationManager::dismissCompletedOperations,
+                )
+                audioState.currentTrack?.let { track ->
+                  MiniAudioPlayerBar(
+                    track = track,
+                    isPlaying = audioState.isPlaying,
+                    onTogglePlayPause = container.audioEngineController::togglePlayPause,
+                    onNext = container.audioEngineController::next,
+                    onClick = { navigateTracked(AudioPlayerRoute) },
+                  )
+                }
+              }
+              navGraphContent(Modifier.weight(1f).fillMaxWidth())
+            }
           }
         }
       }
@@ -1324,6 +1492,7 @@ fun AetherAppShell(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           AsyncImage(
             model = ImageRequest.Builder(context).data(Uri.parse(img.uriString)).size(1024).build(),
+            imageLoader = container.imageLoader,
             contentDescription = img.name,
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -1397,4 +1566,24 @@ private fun DrawerItemRow(
     onClick = onClick,
     modifier = Modifier.padding(vertical = 2.dp),
   )
+}
+
+private fun navDestinationIcon(id: NavDestinationId): androidx.compose.ui.graphics.vector.ImageVector = when (id) {
+  NavDestinationId.CLEAN -> Icons.Default.CleaningServices
+  NavDestinationId.BROWSE -> Icons.Default.Home
+  NavDestinationId.SAFE_FOLDER -> Icons.Default.Lock
+  NavDestinationId.COLLECTIONS -> Icons.Default.CollectionsBookmark
+  NavDestinationId.STARRED -> Icons.Default.Star
+  NavDestinationId.TRASH -> Icons.Default.DeleteOutline
+  NavDestinationId.SETTINGS -> Icons.Default.Settings
+}
+
+private fun navDestinationTestTag(id: NavDestinationId): String = when (id) {
+  NavDestinationId.CLEAN -> "nav_clean"
+  NavDestinationId.BROWSE -> "nav_browse"
+  NavDestinationId.SAFE_FOLDER -> "nav_safe"
+  NavDestinationId.COLLECTIONS -> "nav_collections"
+  NavDestinationId.STARRED -> "nav_starred"
+  NavDestinationId.TRASH -> "nav_trash"
+  NavDestinationId.SETTINGS -> "nav_settings"
 }

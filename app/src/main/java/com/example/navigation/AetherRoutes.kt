@@ -50,4 +50,7 @@ object SettingsRoute
 object AppearanceRoute
 
 @Serializable
+object NavigationCustomizationRoute
+
+@Serializable
 object DiagnosticsRoute

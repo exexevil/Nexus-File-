@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,11 +32,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +56,11 @@ import com.example.core.ui.LoadingStateView
 import com.example.core.ui.SelectionTopBar
 import com.example.core.ui.SortMenuSheet
 import com.example.core.ui.TextInputDialog
+import com.example.data.preferences.AppSettings
+import com.example.domain.FileDoubleTapBehavior
 import com.example.domain.FileItem
 import com.example.domain.LayoutMode
+import com.example.domain.SwipeFileAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,11 +90,16 @@ fun StorageBrowserScreen(
   onToggleStarFile: (FileItem) -> Unit,
   onMoveToSafeFolder: (FileItem) -> Unit,
   onShowInfo: (FileItem) -> Unit,
+  settings: AppSettings = AppSettings(),
+  hasAllFilesAccess: Boolean = true,
+  isAllFilesAccessSupported: Boolean = false,
+  onRequestAllFilesAccess: () -> Unit = {},
 ) {
   val tokens = LocalAetherTokens.current
   var showSortSheet by remember { mutableStateOf(false) }
   var showCreateFolderDialog by remember { mutableStateOf(false) }
   var showMoreMenu by remember { mutableStateOf(false) }
+  var activeSwipedUri by remember(state.currentCrumb?.uriString) { mutableStateOf<String?>(null) }
 
   BackHandler {
     if (state.selectionMode) {
@@ -104,6 +113,27 @@ fun StorageBrowserScreen(
     state.items.filter { it.uriString in state.selectedUris }
   }
 
+  fun dispatchDoubleTap(item: FileItem) {
+    when (settings.fileDoubleTapBehavior) {
+      FileDoubleTapBehavior.OPEN -> if (item.isDirectory) onOpenFolder(item) else onOpenFile(item)
+      FileDoubleTapBehavior.SELECT -> onToggleSelect(item.uriString)
+      FileDoubleTapBehavior.INFO -> onShowInfo(item)
+      FileDoubleTapBehavior.DISABLED -> Unit
+    }
+  }
+
+  fun dispatchSwipeAction(item: FileItem, action: SwipeFileAction) {
+    when (action) {
+      SwipeFileAction.STAR -> if (!item.isDirectory) onToggleStarFile(item)
+      SwipeFileAction.SHARE -> if (!item.isDirectory) onShareSelected(listOf(item))
+      SwipeFileAction.RENAME -> onRenameFile(item)
+      SwipeFileAction.COPY, SwipeFileAction.MOVE -> if (!item.isDirectory) onCopyOrMoveSelected(listOf(item))
+      SwipeFileAction.INFO -> onShowInfo(item)
+      SwipeFileAction.TRASH -> onDeleteSelected(listOf(item))
+      SwipeFileAction.NONE -> Unit
+    }
+  }
+
   Scaffold(
     containerColor = tokens.background,
     topBar = {
@@ -111,7 +141,13 @@ fun StorageBrowserScreen(
         SelectionTopBar(
           selectedCount = state.selectedUris.size,
           onClearSelection = onClearSelection,
-          onSelectAll = onSelectAll,
+          onSelectAll = {
+            if (state.selectedUris.size == state.items.size && state.items.isNotEmpty()) {
+              onClearSelection()
+            } else {
+              onSelectAll()
+            }
+          },
           onShare = { onShareSelected(selectedItems) },
           onDelete = { onDeleteSelected(selectedItems) },
           onCopyOrMove = { onCopyOrMoveSelected(selectedItems) },
@@ -151,6 +187,12 @@ fun StorageBrowserScreen(
               Icon(Icons.Default.MoreVert, contentDescription = "Browser options")
             }
             DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+              if (state.items.isNotEmpty()) {
+                DropdownMenuItem(
+                  text = { Text("Select all") },
+                  onClick = { showMoreMenu = false; onSelectAll() },
+                )
+              }
               DropdownMenuItem(
                 text = { Text(if (state.showHidden) "Hide hidden files" else "Show hidden files") },
                 onClick = { showMoreMenu = false; onToggleHidden() },
@@ -224,75 +266,129 @@ fun StorageBrowserScreen(
           .padding(horizontal = 16.dp, vertical = 4.dp),
       )
 
-      when {
-        state.isLoading -> LoadingStateView("Reading directory…")
-        state.errorMessage != null -> EmptyStateView(
-          icon = Icons.Default.FolderOpen,
-          title = "Folder access restricted",
-          subtitle = state.errorMessage,
-          actionLabel = "Authorize via SAF",
-          onAction = onAuthorizeSafFolder,
-        )
-        state.items.isEmpty() -> EmptyStateView(
-          icon = Icons.Default.FolderOpen,
-          title = "Empty folder",
-          subtitle = "No visible files in this directory.",
-          actionLabel = "Refresh",
-          onAction = onRefresh,
-        )
-        state.layoutMode == LayoutMode.GRID -> {
-          LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 152.dp),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+      val browserBody: @Composable () -> Unit = {
+        when {
+          state.isLoading -> LoadingStateView("Reading directory…")
+          state.errorMessage != null -> Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
           ) {
-            items(state.items, key = { it.uriString }) { item ->
-              val isSelected = item.uriString in state.selectedUris
-              FileGridCard(
-                item = item,
-                thumbnailsEnabled = thumbnailsEnabled,
-                isSelected = isSelected,
-                onClick = {
-                  if (state.selectionMode) onToggleSelect(item.uriString)
-                  else if (item.isDirectory) onOpenFolder(item)
-                  else onOpenFile(item)
-                },
-                onMoreClick = { onToggleSelect(item.uriString) },
-              )
+            EmptyStateView(
+              icon = Icons.Default.FolderOpen,
+              title = "Folder access restricted",
+              subtitle = state.errorMessage,
+              actionLabel = "Authorize via SAF",
+              onAction = onAuthorizeSafFolder,
+            )
+            if (isAllFilesAccessSupported && !hasAllFilesAccess) {
+              OutlinedButton(
+                onClick = onRequestAllFilesAccess,
+                modifier = Modifier.testTag("browser_grant_all_files_button"),
+              ) {
+                Text("Grant All Files Access")
+              }
+            }
+          }
+          state.items.isEmpty() -> EmptyStateView(
+            icon = Icons.Default.FolderOpen,
+            title = "Empty folder",
+            subtitle = "No visible files in this directory.",
+            actionLabel = "Refresh",
+            onAction = onRefresh,
+          )
+          state.layoutMode == LayoutMode.GRID -> {
+            LazyVerticalGrid(
+              columns = GridCells.Adaptive(minSize = 152.dp),
+              contentPadding = PaddingValues(12.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.fillMaxSize(),
+            ) {
+              items(state.items, key = { it.uriString }) { item ->
+                val isSelected = item.uriString in state.selectedUris
+                FileGridCard(
+                  item = item,
+                  thumbnailsEnabled = thumbnailsEnabled,
+                  imageThumbnailsEnabled = settings.imageThumbnailsEnabled,
+                  videoThumbnailsEnabled = settings.videoThumbnailsEnabled,
+                  thumbnailQuality = settings.thumbnailQuality,
+                  isSelected = isSelected,
+                  onClick = {
+                    if (state.selectionMode) onToggleSelect(item.uriString)
+                    else if (item.isDirectory) onOpenFolder(item)
+                    else onOpenFile(item)
+                  },
+                  onLongClick = { onToggleSelect(item.uriString) },
+                  onDoubleClick = if (settings.fileDoubleTapBehavior != FileDoubleTapBehavior.DISABLED) {
+                    { dispatchDoubleTap(item) }
+                  } else null,
+                  longPressSelectionEnabled = settings.longPressSelectionEnabled,
+                  onMoreClick = { onToggleSelect(item.uriString) },
+                )
+              }
+            }
+          }
+          else -> {
+            LazyColumn(
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.fillMaxSize(),
+            ) {
+              items(state.items, key = { it.uriString }) { item ->
+                val isSelected = item.uriString in state.selectedUris
+                FileListRow(
+                  item = item,
+                  thumbnailsEnabled = thumbnailsEnabled,
+                  imageThumbnailsEnabled = settings.imageThumbnailsEnabled,
+                  videoThumbnailsEnabled = settings.videoThumbnailsEnabled,
+                  thumbnailQuality = settings.thumbnailQuality,
+                  isSelected = isSelected,
+                  selectionMode = state.selectionMode,
+                  isStarred = item.uriString in starredUris,
+                  onClick = {
+                    if (state.selectionMode) onToggleSelect(item.uriString)
+                    else if (item.isDirectory) onOpenFolder(item)
+                    else onOpenFile(item)
+                  },
+                  onLongClick = { onToggleSelect(item.uriString) },
+                  onOpen = { if (item.isDirectory) onOpenFolder(item) else onOpenFile(item) },
+                  onShare = { onShareSelected(listOf(item)) },
+                  onRename = { onRenameFile(item) },
+                  onMoveOrCopy = { onCopyOrMoveSelected(listOf(item)) },
+                  onStarToggle = { onToggleStarFile(item) },
+                  onMoveToSafeFolder = { onMoveToSafeFolder(item) },
+                  onTrashOrDelete = { onDeleteSelected(listOf(item)) },
+                  onInfo = { onShowInfo(item) },
+                  longPressSelectionEnabled = settings.longPressSelectionEnabled,
+                  doubleTapBehavior = settings.fileDoubleTapBehavior,
+                  onDoubleTap = { dispatchDoubleTap(item) },
+                  swipeGesturesEnabled = settings.fileSwipeGesturesEnabled,
+                  leftSwipeAction = settings.leftSwipeAction,
+                  rightSwipeAction = settings.rightSwipeAction,
+                  swipeSensitivity = settings.swipeSensitivity,
+                  swipeActivationDistanceDp = settings.swipeActivationDistanceDp,
+                  gestureHapticFeedbackEnabled = settings.gestureHapticFeedbackEnabled,
+                  activeSwipedUri = activeSwipedUri,
+                  onSwipeRevealChanged = { activeSwipedUri = it },
+                  onSwipeAction = { action -> dispatchSwipeAction(item, action) },
+                )
+              }
             }
           }
         }
-        else -> {
-          LazyColumn(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            items(state.items, key = { it.uriString }) { item ->
-              val isSelected = item.uriString in state.selectedUris
-              FileListRow(
-                item = item,
-                thumbnailsEnabled = thumbnailsEnabled,
-                isSelected = isSelected,
-                selectionMode = state.selectionMode,
-                isStarred = item.uriString in starredUris,
-                onClick = {
-                  if (state.selectionMode) onToggleSelect(item.uriString)
-                  else if (item.isDirectory) onOpenFolder(item)
-                  else onOpenFile(item)
-                },
-                onLongClick = { onToggleSelect(item.uriString) },
-                onOpen = { if (item.isDirectory) onOpenFolder(item) else onOpenFile(item) },
-                onShare = { onShareSelected(listOf(item)) },
-                onRename = { onRenameFile(item) },
-                onMoveOrCopy = { onCopyOrMoveSelected(listOf(item)) },
-                onStarToggle = { onToggleStarFile(item) },
-                onMoveToSafeFolder = { onMoveToSafeFolder(item) },
-                onTrashOrDelete = { onDeleteSelected(listOf(item)) },
-                onInfo = { onShowInfo(item) },
-              )
-            }
-          }
+      }
+
+      if (settings.pullToRefreshEnabled) {
+        PullToRefreshBox(
+          isRefreshing = state.isLoading,
+          onRefresh = onRefresh,
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+          browserBody()
+        }
+      } else {
+        Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+          browserBody()
         }
       }
     }
