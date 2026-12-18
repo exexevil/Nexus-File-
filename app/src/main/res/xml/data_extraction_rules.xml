@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="safe_folder" />
+        <exclude domain="file" path="app_trash" />
+        <exclude domain="database" path="aether_files.db" />
+        <exclude domain="sharedpref" path="aether_settings.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="safe_folder" />
+        <exclude domain="sharedpref" path="aether_settings.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

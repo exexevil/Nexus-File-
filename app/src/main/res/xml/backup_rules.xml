@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="safe_folder" />
+    <exclude domain="file" path="app_trash" />
+    <exclude domain="database" path="aether_files.db" />
+    <exclude domain="sharedpref" path="aether_settings.preferences_pb" />
+</full-backup-content>

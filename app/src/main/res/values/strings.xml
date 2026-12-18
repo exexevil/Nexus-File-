@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Aether Files</string>
+    <string name="search_placeholder">Search files, folders, media…</string>
+    <string name="nav_home">Browse</string>
+    <string name="nav_clean">Clean</string>
+    <string name="nav_trash">Trash</string>
+    <string name="nav_collections">Collections</string>
+    <string name="nav_settings">Settings</string>
+    <string name="section_recent">Recent</string>
+    <string name="section_categories">Categories</string>
+    <string name="section_collections">Collections</string>
+    <string name="section_storage_devices">Storage</string>
+    <string name="cat_downloads">Downloads</string>
+    <string name="cat_images">Images</string>
+    <string name="cat_videos">Videos</string>
+    <string name="cat_audio">Audio</string>
+    <string name="cat_documents">Documents</string>
+    <string name="cat_apps">Apps</string>
+    <string name="col_starred">Starred</string>
+    <string name="col_safe_folder">Safe Folder</string>
+    <string name="col_recent_opened">Recently Opened</string>
+    <string name="permission_storage_title">Storage Access Required</string>
+    <string name="permission_storage_desc">Aether Files needs permission to index your shared photos, videos, audio, and downloads locally on your device. No files are uploaded anywhere.</string>
+    <string name="grant_access">Grant Access</string>
+    <string name="open_settings">Open Settings</string>
+    <string name="add_folder_saf">Authorize Folder (SAF)</string>
+</resources>

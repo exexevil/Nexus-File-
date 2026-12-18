@@ -1,0 +1,120 @@
+name: Android Performance & Benchmark Verification
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  host-performance-checks:
+    name: Host Performance Unit Tests & Benchmark Module Compilation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Ensure Gradle Wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Provision debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run Performance, Player, and Compose UI Tests
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.DomainAndStorageUnitTest" \
+            --tests "com.example.AudioAndVideoPlayerTest" \
+            --tests "com.example.AetherUiRobolectricTest" \
+            --stacktrace
+
+      - name: Compile Macrobenchmark & Baseline Profile Module
+        run: ./gradlew :benchmark:compileDebugKotlin --stacktrace
+
+      - name: Upload Performance Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Performance-Unit-Reports
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+
+  macrobenchmark-emulator:
+    name: Instrumented Macrobenchmark (Android Emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    continue-on-error: true
+    needs: host-performance-checks
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enable KVM if available on runner
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          else
+            echo "KVM device not available on this runner; emulator job may not start."
+          fi
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Ensure Gradle Wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Provision debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run Macrobenchmark on Managed/AVD API 34 Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: ./gradlew :benchmark:connectedDebugAndroidTest --stacktrace
+
+      - name: Upload Macrobenchmark Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Macrobenchmark-Outputs
+          path: benchmark/build/outputs/
+          if-no-files-found: ignore
